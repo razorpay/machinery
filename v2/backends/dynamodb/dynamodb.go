@@ -25,6 +25,8 @@ const (
 	MaxFetchAttempts = 3
 )
 
+var groupLockWaitTimeout = 30 * time.Second
+
 // Backend ...
 type Backend struct {
 	common.Backend
@@ -128,10 +130,22 @@ func (b *Backend) TriggerChord(groupUUID string) (bool, error) {
 	}
 
 	// If group meta is locked, wait until it's unlocked
+	lockDeadline := time.Now().Add(groupLockWaitTimeout)
 	for groupMeta.Lock {
-		groupMeta, _ = b.getGroupMeta(groupUUID)
+		if time.Now().After(lockDeadline) {
+			return false, fmt.Errorf("timed out waiting for locked group [%s]", groupUUID)
+		}
+		groupMeta, err = b.getGroupMeta(groupUUID)
+		if err != nil {
+			return false, err
+		}
 		log.WARNING.Printf("Group [%s] locked, waiting", groupUUID)
 		time.Sleep(time.Millisecond * 5)
+	}
+
+	// Chord may have been triggered while waiting for the lock
+	if groupMeta.ChordTriggered {
+		return false, nil
 	}
 
 	// Acquire lock
