@@ -143,6 +143,11 @@ func (b *Backend) TriggerChord(groupUUID string) (bool, error) {
 		time.Sleep(time.Millisecond * 5)
 	}
 
+	// Chord may have been triggered while waiting for the lock
+	if groupMeta.ChordTriggered {
+		return false, nil
+	}
+
 	// Acquire lock
 	if err = b.lockGroupMeta(groupUUID); err != nil {
 		return false, err
